@@ -56,6 +56,7 @@ export_decl  ::= "@export" "c_abi" IDENT "(" param_list? ")" "->" scalar_type ";
 
 param_list   ::= param ("," param)* ;
 param        ::= IDENT ":" (type_expr | IDENT) ;
+(* v0.1.1 ruling: direct vec/grid parameters are NOT implemented; wrap composite data in @data structs and pass the struct type *)
 
 SIZE_LIT     ::= INT_LIT ("KB" | "MB") ;
 INT_LIT      ::= [0-9]+ ;

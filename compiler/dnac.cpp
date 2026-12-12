@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <limits>
 #include <memory>
 #include <set>
 #include <sstream>
@@ -199,6 +200,30 @@ static void scanConfusedSyntax(const string& src) {
             throw std::runtime_error(correctiveError(
                 "E008", lineNo,
                 "#include is not valid in .dna - modules are self-contained; use @data and the 23 primitives instead of C/C++ imports"));
+        }
+        // v0.1.1: foreign operator/keyword diagnostics.  These characters and
+        // keywords never appear in valid .dna v0.1, so any occurrence is a
+        // foreign-syntax slip and deserves a corrective hint rather than a
+        // generic lexer failure.
+        if (line.find("++") != string::npos || line.find("--") != string::npos) {
+            throw std::runtime_error(correctiveError(
+                "E011", lineNo,
+                "increment/decrement operators are not valid in .dna - arithmetic is explicit: 'let x: i64 = x + 1;' style expressions only"));
+        }
+        if (wordFollowedByNameAndParen(line, "if") || trimmed == "if" || trimmed.rfind("if ", 0) == 0 ||
+            trimmed.rfind("else", 0) == 0) {
+            throw std::runtime_error(correctiveError(
+                "E012", lineNo,
+                "if/else branching is not in the .dna v0.1 primitive set - @exact code is branchless straight-line arithmetic; restructure with assert guards or arithmetic selection (branchless select is a planned v0.2 primitive)"));
+        }
+        for (size_t ci = 0; ci < line.size(); ++ci) {
+            char ch = line[ci];
+            if (ch == '%' || ch == '^' || ch == '&' || ch == '|' || ch == '~') {
+                string opname = ch == '%' ? "modulo/remainder" : ch == '^' ? "bitwise xor" : ch == '&' ? "bitwise and" : ch == '|' ? "bitwise or" : "bitwise not";
+                throw std::runtime_error(correctiveError(
+                    "E013", lineNo,
+                    opname + " is not in the .dna v0.1 primitive set - only + - * / arithmetic and == != < <= > >= comparisons exist; bit operations are planned v0.2 primitives"));
+            }
         }
     }
 }
@@ -934,6 +959,19 @@ struct ValidationEnv {
         if (scalarParams.count(name) || structParams.count(name)) {
             throw std::runtime_error(where + ": local name shadows parameter " + name);
         }
+        // v0.1.1: shadowing an outer-scope local is rejected outright.  The
+        // backends disagree on shadowing semantics (Rust: RHS binds the outer
+        // variable; C++: the declarator is in scope inside its own initializer,
+        // which is undefined behavior), so the only honest portable semantics
+        // is no shadowing at all.  Loop-carried state is a planned v0.2
+        // primitive; until then a fresh name is always available.
+        for (size_t depth = 0; depth + 1 < scopes.size(); ++depth) {
+            if (scopes[depth].count(name)) {
+                throw std::runtime_error(where + ": local name " + name +
+                    " shadows an outer-scope binding - shadowing is not valid in .dna v0.1; "
+                    "choose a fresh name (loop-carried state is a planned v0.2 primitive)");
+            }
+        }
         scopes.back()[name] = te;
     }
 
@@ -1475,7 +1513,52 @@ struct BudgetReport {
     long long total = 0;
     int nvars = 0;
     int nconstraints = 0;
+    long long exactStepsMax = 0;
 };
+
+// v0.1.1: compile-time exact step accounting.  @exact code has no function
+// calls, no recursion, no while loops, and every for range is a pair of
+// integer literals, so its worst-case step count is exactly computable before
+// code generation.  Cost model (documented in the spec): 1 step per executed
+// statement; a for loop costs (hi - lo) * (1 + body cost), the extra 1 per
+// iteration charging the loop control itself.  Saturating arithmetic keeps
+// adversarial nested ranges from overflowing the estimate.
+static long long stepsSatCap() { return (std::numeric_limits<long long>::max)() / 4; }
+
+static long long stepsAdd(long long a, long long b) {
+    const long long cap = stepsSatCap();
+    if (a >= cap || b >= cap || a > cap - b) return cap;
+    return a + b;
+}
+
+static long long stepsMul(long long a, long long b) {
+    const long long cap = stepsSatCap();
+    if (a >= cap || b >= cap) return cap;
+    if (a != 0 && b > cap / a) return cap;
+    return a * b;
+}
+
+static long long exactBodySteps(const vector<std::unique_ptr<Stmt>>& ss) {
+    long long total = 0;
+    for (const auto& s : ss) {
+        switch (s->k) {
+            case Stmt::LET:
+            case Stmt::ASSERT:
+            case Stmt::RETURN:
+                total = stepsAdd(total, 1);
+                break;
+            case Stmt::FOR: {
+                const long long iters = static_cast<long long>(s->hi) - static_cast<long long>(s->lo);
+                const long long bodyCost = stepsAdd(1, exactBodySteps(s->body));
+                total = stepsAdd(total, stepsMul(iters, bodyCost));
+                break;
+            }
+            default:
+                break;
+        }
+    }
+    return total;
+}
 
 static BudgetReport estimateBudget(const Program& pg, const SolveFlat& sf) {
     BudgetReport br;
@@ -1504,6 +1587,9 @@ static BudgetReport estimateBudget(const Program& pg, const SolveFlat& sf) {
     br.varTableBytes = static_cast<long long>(sf.nvars) * 8;
     br.scheduleBytes = static_cast<long long>(sf.constraints.size()) * 32;
     br.stackBytes = static_cast<long long>(sf.nvars) * 64;
+    for (const auto& ex : pg.exacts) {
+        br.exactStepsMax = std::max(br.exactStepsMax, exactBodySteps(ex.body));
+    }
     br.total = br.dataBytes + br.arenaBytes + br.varTableBytes + br.scheduleBytes + br.stackBytes + br.fixedBytes;
     return br;
 }
@@ -2434,11 +2520,22 @@ static void printReport(const Prepared& p) {
               << "  fixed runtime est   : " << p.budget.fixedBytes << "\n"
               << "  total estimate      : " << p.budget.total << " bytes\n"
               << "  budget mem          : " << p.pg.memBytes << " bytes\n"
-              << "  budget steps        : " << p.pg.steps << " (runtime-enforced)\n";
+              << "  exact steps est     : " << p.budget.exactStepsMax << " (worst @exact invocation)\n"
+              << "  budget steps        : " << p.pg.steps << " (@exact compile-time-enforced, @solve runtime-enforced)\n";
 }
 
 static bool overBudget(const Prepared& p) {
     return p.budget.total > p.pg.memBytes;
+}
+
+static bool overStepsBudget(const Prepared& p) {
+    return p.budget.exactStepsMax > p.pg.steps;
+}
+
+static void printStepsRejection(const Prepared& p) {
+    std::cerr << "[dnac] COMPILE-TIME BUDGET REJECTION: worst-case @exact step count " << p.budget.exactStepsMax
+              << " exceeds declared steps budget " << p.pg.steps
+              << " -- program refused before code generation or execution.\n";
 }
 
 static void printBudgetRejection(const Prepared& p) {
@@ -2566,6 +2663,10 @@ static int commandCheck(const string& input) {
         printBudgetRejection(p);
         return 1;
     }
+    if (overStepsBudget(p)) {
+        printStepsRejection(p);
+        return 1;
+    }
     std::cout << "[dnac] budget check: PASS\n";
     return 0;
 }
@@ -2575,6 +2676,10 @@ static int commandTranslate(const string& input, const vector<string>& emits, co
     printReport(p);
     if (overBudget(p)) {
         printBudgetRejection(p);
+        return 1;
+    }
+    if (overStepsBudget(p)) {
+        printStepsRejection(p);
         return 1;
     }
     ensureDir(outDir);
@@ -2605,6 +2710,10 @@ static int commandBuild(const string& input, const string& emit, const string& o
     printReport(p);
     if (overBudget(p)) {
         printBudgetRejection(p);
+        return 1;
+    }
+    if (overStepsBudget(p)) {
+        printStepsRejection(p);
         return 1;
     }
 

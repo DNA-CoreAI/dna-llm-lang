@@ -194,6 +194,33 @@ clarification adopted by this repository:
 Additionally, arithmetic is strictly left-associative. This is intentional:
 there is no hidden precedence table for a model or user to remember.
 
+6. **No shadowing (v0.1.1):** reusing a visible local name in a nested scope
+   is a compile-time error. The two backends disagree on shadowing semantics
+   (Rust binds the right-hand side to the outer variable; in C++ the
+   declarator is in scope within its own initializer, which is undefined
+   behavior), so the only honest portable semantics is no shadowing at all.
+   Loop-carried state is a planned v0.2 primitive; until then, choose a fresh
+   name.
+7. **Compile-time `@exact` step accounting (v0.1.1):** `@exact` code has no
+   function calls, no recursion, no `while`, and every `for` range is a pair
+   of integer literals, so its worst-case step count is exactly computable
+   before code generation. Cost model: 1 step per executed statement; a
+   `for` loop costs `(hi - lo) * (1 + body cost)`, the extra 1 per iteration
+   charging the loop control itself. A compiler must hard-reject a module
+   whose worst single `@exact` invocation exceeds the declared steps budget
+   (saturating arithmetic protects the estimate itself). `@solve` search
+   remains runtime-enforced because search depth is dynamic.
+8. **Direct `vec`/`grid` parameters (v0.1.1 clarification):** although the
+   grammar shape `param ::= IDENT ":" (type_expr | IDENT)` admits collection
+   types, direct `vec`/`grid` parameters are not implemented in v0.1; wrap
+   composite data in `@data` structs and pass the struct type instead. A v0.1
+   compiler must reject direct collection parameters with a corrective
+   diagnostic rather than silently miscompiling them.
+9. **Foreign-operator corrective diagnostics (v0.1.1):** because `%`, `^`,
+   `&`, `|`, `~`, `++`, `--`, and `if`/`else` never appear in valid v0.1
+   programs, a compiler should diagnose them as foreign-syntax slips (E011,
+   E012, E013) with corrective guidance instead of generic lexer errors.
+
 ## 8. Compiler requirements
 
 A v0.1 compiler prototype must provide at least:

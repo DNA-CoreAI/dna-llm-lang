@@ -187,3 +187,37 @@ curl.exe -L https://win.rustup.rs/x86_64 -o rustup-init.exe
 
 Then reopen the shell or prepend `%USERPROFILE%\.cargo\bin` to `PATH` and run
 the acceptance suite again.
+
+## v0.1.1 integrity patch (dogfood-driven)
+
+The first AI dogfood audit (`H:\dna-dogfood\DOGFOOD_REPORT.md`, external to
+this repo) found three real defects; all are fixed and regression-locked in
+this patch, with the acceptance suite still at 14/14 gates:
+
+1. **Shadowed `let` emitted invalid C++** (Rust was well-defined; C++ hit
+   undefined behavior because the declarator is in scope in its own
+   initializer). Ruling: shadowing is now a compile-time error everywhere,
+   with a corrective message pointing at the planned v0.2 loop-carried-state
+   primitive. Repro evidence: `dnac check` on a shadowing program now fails
+   with `shadowing is not valid in .dna v0.1`.
+2. **`steps` budget was not enforced for `@exact`.** Since `@exact` has no
+   calls, no recursion, no `while`, and only integer-literal `for` ranges,
+   worst-case steps are exactly computable at compile time. The compiler now
+   estimates them (1 per statement; a loop costs `(hi-lo) * (1 + body)`)
+   and hard-rejects modules whose worst `@exact` invocation exceeds the
+   declared budget — strictly stronger than runtime enforcement. Evidence:
+   a `steps = 1` module running a 100-iteration loop is now rejected at
+   compile time with `worst-case @exact step count 201 exceeds declared
+   steps budget 1` (201 = 100 × (1+1) + 1, matching the documented cost
+   model). `@solve` search remains runtime-fused because depth is dynamic.
+3. **Direct `vec`/`grid` parameter spec/grammar mismatch.** The grammar
+   admitted collection-typed parameters the implementation correctly
+   rejected; spec, EBNF, and GBNF now carry the explicit v0.1 ruling: wrap
+   composite data in `@data` structs.
+
+Additionally the foreign-syntax corrective matrix gained E011 (`++`/`--`),
+E012 (`if`/`else` branching), and E013 (`%`, `^`, `&`, `|`, `~` bitwise or
+modulo operators), each with v0.2-roadmap-aware corrective guidance. The
+`spec --brief` card remains exactly 23 primitive lines at ~204/500 tokens;
+enforcement of the new rules is deliberately carried by the error channel,
+not the card.

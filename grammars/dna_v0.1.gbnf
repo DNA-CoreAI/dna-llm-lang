@@ -56,6 +56,7 @@ cmp-op ::= eq | ne | le | ge | lt | gt
 export-decl ::= at-export kw-c-abi ident lp param-list? rp arrow scalar-type semi
 param-list ::= param param-rest*
 param-rest ::= comma param
+# v0.1.1 ruling: direct vec/grid parameters are NOT implemented; wrap composite data in @data structs
 param ::= ident colon param-type
 param-type ::= type-expr | ident
 
