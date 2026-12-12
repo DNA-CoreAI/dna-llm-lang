@@ -22,6 +22,7 @@ BUILD = ROOT / "build" / "acceptance"
 IS_WINDOWS = os.name == "nt"
 EXE = ".exe" if IS_WINDOWS else ""
 LIBEXT = ".dll" if IS_WINDOWS else ".so"
+SPEC_HINT = "Run 'dnac spec --brief' to refresh all 23 primitives."
 
 
 @dataclass
@@ -203,6 +204,59 @@ def check_probe_runtime(lib_path: Path, prefix: str) -> str:
     return f"{prefix} rc=0, solution={values}, composable constraints verified"
 
 
+def confusion_module(body: str) -> str:
+    template = """@module confused_case;
+@budget(mem = 1MB, steps = 100);
+@exact go() -> i64 {
+__BODY__
+}
+@export c_abi go() -> i64;
+"""
+    return template.replace("__BODY__", body)
+
+
+def check_corrective_diagnostics(dnac: Path) -> tuple[bool, str]:
+    failures: list[str] = []
+    codes: list[str] = []
+
+    proc = run([str(dnac), "check", "tests/confused_syntax.dna"], "15_confused_cfor", check=False)
+    output = proc.stdout + proc.stderr
+    if proc.returncode == 0 or "error[E001]: C-style for-loop is not valid in .dna" not in output or SPEC_HINT not in output:
+        failures.append("c-style-for")
+    else:
+        codes.append("E001")
+
+    cases: dict[str, tuple[str, str]] = {
+        "while": ("    while true {\n        return 0;\n    }", "error[E002]"),
+        "def": ("def helper():\n    return 0", "error[E003]"),
+        "func": ("func helper() {\n    return 0;\n}", "error[E003]"),
+        "fn": ("fn helper() -> i64 {\n    return 0;\n}", "error[E003]"),
+        "var_js": ("    var x = 1;\n    return x;", "error[E004]"),
+        "printf": ("    printf(\"hi\");\n    return 0;", "error[E005]"),
+        "cout": ("    cout << 1;\n    return 0;", "error[E005]"),
+        "class": ("class Foo {\n};\n    return 0;", "error[E006]"),
+        "python_colon": ("    if x:\n        return 0", "error[E007]"),
+        "missing_semi": ("    let x: i64 = 1\n    return x;", "error[E007]"),
+        "include": ("#include <stdio.h>\n    return 0;", "error[E008]"),
+    }
+    for name, (body, marker) in cases.items():
+        path = BUILD / f"confused_{name}.dna"
+        path.write_text(confusion_module(body), encoding="utf-8")
+        proc = run([str(dnac), "check", str(path)], f"15_confused_{name}", check=False)
+        output = proc.stdout + proc.stderr
+        if proc.returncode == 0 or marker not in output or SPEC_HINT not in output:
+            failures.append(name)
+        else:
+            code = marker[len("error["):-1]
+            if code not in codes:
+                codes.append(code)
+
+    if failures:
+        return False, "corrective diagnostic failures: " + ",".join(failures)
+    unique_codes = ",".join(sorted(set(codes)))
+    return True, f"corrective matrix {unique_codes}; spec-brief hint present in every rejection"
+
+
 def main() -> int:
     BUILD.mkdir(parents=True, exist_ok=True)
 
@@ -212,15 +266,68 @@ def main() -> int:
         ["g++", "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-o", str(dnac), str(ROOT / "compiler" / "dnac.cpp")],
         "00_compile_dnac",
     )
-    add("compiler self-build", proc.returncode == 0 and not proc.stderr.strip(), "g++ -Wall -Wextra -Werror clean")
+    brief_proc = run([str(dnac), "spec", "--brief"], "00_spec_brief")
+    brief = brief_proc.stdout
+    cheat = (ROOT / "CHEATSHEET.md").read_text(encoding="utf-8")
+    blocks = brief.strip().split("\n\n")
+    primitive_lines = len(blocks[0].splitlines()) if blocks else 0
+    approx_tokens = len(brief) / 4
+    canonical_ok = False
+    if len(blocks) == 2:
+        canonical_src = BUILD / "cheatsheet_canonical.dna"
+        canonical_src.write_text(blocks[1] + "\n", encoding="utf-8")
+        canonical_proc = run([str(dnac), "check", str(canonical_src)], "00_canonical_check")
+        canonical_ok = (
+            "language version: 0.1 (declared)" in canonical_proc.stdout
+            and "budget check: PASS" in canonical_proc.stdout
+        )
+    spec_ok = (
+        brief == cheat
+        and primitive_lines == 23
+        and approx_tokens < 500
+        and canonical_ok
+    )
+    add(
+        "compiler self-build",
+        proc.returncode == 0 and not proc.stderr.strip() and spec_ok,
+        f"g++ -Wall -Wextra -Werror clean; spec --brief {approx_tokens:.1f}/500 char/4 budget, "
+        f"{primitive_lines} primitive lines, exact CHEATSHEET.md, canonical @dna roundtrip",
+    )
 
     # 1. Grammar self-test.
     proc = run([sys.executable, str(ROOT / "tests" / "check_gbnf.py")], "01_gbnf_check")
-    add("grammar self-test", "GBNF CHECK PASS" in proc.stdout, proc.stdout.strip())
+    gbnf = (ROOT / "grammars" / "dna_v0.1.gbnf").read_text(encoding="utf-8")
+    ebnf = (ROOT / "grammars" / "dna_v0.1.ebnf").read_text(encoding="utf-8")
+    versioned_grammar = (
+        "root ::= version-decl? module-decl" in gbnf
+        and "version-decl ::= at-dna int-lit dot int-lit semi" in gbnf
+        and "program      ::= version_decl? module_decl" in ebnf
+        and 'version_decl ::= "@dna" INT_LIT "." INT_LIT ";" ;' in ebnf
+    )
+    add(
+        "grammar self-test",
+        "GBNF CHECK PASS" in proc.stdout and versioned_grammar,
+        proc.stdout.strip() + "; optional @dna production present in EBNF+GBNF",
+    )
 
     # 2. ledger static check + translation.
     proc = run([str(dnac), "check", "examples/ledger_sum.dna"], "02_ledger_check")
-    add("ledger_sum static check", "budget check: PASS" in proc.stdout, "dnac check PASS")
+    ledger_src = (ROOT / "examples" / "ledger_sum.dna").read_text(encoding="utf-8")
+    mismatched_src = BUILD / "ledger_version_mismatch.dna"
+    mismatched_src.write_text(ledger_src.replace("@dna 0.1;", "@dna 0.2;", 1), encoding="utf-8")
+    mismatch = run([str(dnac), "check", str(mismatched_src)], "02_version_mismatch", check=False)
+    mismatch_output = mismatch.stdout + mismatch.stderr
+    version_gate = (
+        "language version: 0.1 (declared)" in proc.stdout
+        and mismatch.returncode != 0
+        and "error[E010]: unsupported @dna version 0.2" in mismatch_output
+        and SPEC_HINT in mismatch_output
+    )
+    add(
+        "ledger_sum static check",
+        "budget check: PASS" in proc.stdout and version_gate,
+        "dnac check PASS; @dna 0.1 declared/accepted and 0.2 hard-rejected",
+    )
 
     proc = run(
         [str(dnac), "translate", "examples/ledger_sum.dna", "--emit=cpp,rust", "--out-dir=" + str(BUILD)],
@@ -254,7 +361,11 @@ def main() -> int:
         )
 
     evidence = check_ledger_runtime(ledger_cpp_lib, ledger_rs_lib)
-    add("ledger_sum C++/Rust runtime equality", rust_status != "environment-blocked", evidence)
+    add(
+        "ledger_sum C++/Rust runtime equality",
+        rust_status != "environment-blocked",
+        "@dna 0.1 versioned source roundtrip; " + evidence,
+    )
 
     # 3. dnac build subcommand through ASCII temp lane.
     built_ledger = BUILD / f"ledger_sum_build{LIBEXT}"
@@ -310,10 +421,15 @@ def main() -> int:
     else:
         add("composable constraint probe", False, evidence + "; rustc missing for Rust half")
 
-    # 6. Deliberate over-budget rejection.
+    # 6. Deliberate over-budget rejection and corrective foreign-syntax gates.
     proc = run([str(dnac), "check", "tests/fail_budget.dna"], "15_fail_budget", check=False)
     rejected = proc.returncode != 0 and "COMPILE-TIME BUDGET REJECTION" in (proc.stdout + proc.stderr)
-    add("fail_budget hard rejection", rejected, f"rc={proc.returncode}; rejection marker present")
+    confusion_ok, confusion_evidence = check_corrective_diagnostics(dnac)
+    add(
+        "fail_budget hard rejection",
+        rejected and confusion_ok,
+        f"rc={proc.returncode}; rejection marker present; {confusion_evidence}",
+    )
 
     failed = [r for r in RESULTS if not r.ok]
     print("\nAcceptance gate table")

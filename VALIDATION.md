@@ -41,25 +41,35 @@ Result: **14/14 gates passed, exit code 0**.
 
 | gate | result | evidence |
 |---|---|---|
-| compiler self-build | PASS | g++ -Wall -Wextra -Werror clean |
-| grammar self-test | PASS | GBNF CHECK PASS: H:\dna-llm-lang\grammars\dna_v0.1.gbnf (96 rules, 23 primitives present) |
-| ledger_sum static check | PASS | dnac check PASS |
+| compiler self-build | PASS | g++ -Wall -Wextra -Werror clean; spec --brief 204.0/500 char/4 budget, 23 primitive lines, exact CHEATSHEET.md, canonical @dna roundtrip |
+| grammar self-test | PASS | GBNF CHECK PASS: H:\dna-llm-lang\grammars\dna_v0.1.gbnf (98 rules, 23 primitives present); optional @dna production present in EBNF+GBNF |
+| ledger_sum static check | PASS | dnac check PASS; @dna 0.1 declared/accepted and 0.2 hard-rejected |
 | ledger_sum translate cpp,rust | PASS | ledger_sum.cpp and ledger_sum.rs emitted |
 | ledger_sum generated C++ compile | PASS | g++ shared library clean (no warnings) |
 | ledger_sum generated Rust compile | PASS | rustc cdylib clean (no warnings) |
-| ledger_sum C++/Rust runtime equality | PASS | cpp[0]=-128; rust[0]=-128; cpp[1]=-192; rust[1]=-192 |
+| ledger_sum C++/Rust runtime equality | PASS | @dna 0.1 versioned source roundtrip; cpp[0]=-128; rust[0]=-128; cpp[1]=-192; rust[1]=-192 |
 | dnac build subcommand | PASS | ASCII temp-lane g++ build produced artifact |
 | board12 static memory < 4MB | PASS | compiler total estimate=29760 bytes (< 4194304) |
 | board12 generated C++ compile | PASS | g++ shared library clean (no warnings) |
 | board12 generated C++ runtime | PASS | cpp rc=0, 144/144 cells match clue/blocked constraints |
 | board12 generated Rust compile/runtime | PASS | rustc clean; rust rc=0, 144/144 cells match clue/blocked constraints |
 | composable constraint probe | PASS | cpp rc=0, solution=[0, 1, 5], composable constraints verified; rust rc=0, solution=[0, 1, 5], composable constraints verified; both targets clean |
-| fail_budget hard rejection | PASS | rc=1; rejection marker present |
+| fail_budget hard rejection | PASS | rc=1; rejection marker present; corrective matrix E001,E002,E003,E004,E005,E006,E007,E008; spec-brief hint present in every rejection |
 
 The composable-constraint probe additionally exercises `alldiff`, `atmost`,
 `sum`, nested `implies`, and `let` inside `@solve`, because those were errata
 hot spots. It is an extra regression gate, not part of the minimum requested
 acceptance list.
+
+The anti-forgetting gates intentionally keep the table at 14 rows while adding
+assertions inside existing rows: `dnac spec --brief` must exactly match
+`CHEATSHEET.md` after newline normalization, expose 23 primitive-signature
+lines, stay below the chars/4 approximate 500-token budget, and its embedded
+canonical example must compile as declared `@dna 0.1`. The negative compiler
+row also executes the checked-in C-style-`for` confusion file plus generated
+`while`, `def`/`func`/`fn`, JavaScript-`var`, `printf`/`cout`, Python-block,
+missing-semicolon, `class`, and `#include` cases; every rejection must end in
+the corrective `dnac spec --brief` refresher hint.
 
 ## Explicit non-ASCII build-lane check
 
@@ -141,6 +151,15 @@ both conditions.
 13. **Concurrent build-lane use is not isolated.** `dnac build` uses a shared
     `dnac_build_lane` directory name. Parallel `dnac` processes can collide;
     use serialized builds in v0.1.
+14. **Corrective scan is intentionally heuristic.** The foreign-syntax scan is
+    a cheap line-oriented pre-parse orienting layer, not a second grammar.
+    It targets high-confidence C++/Python/JavaScript/Rust shapes and every
+    diagnostic points back to `dnac spec --brief`; it is not a general natural
+    language error recovery system.
+15. **Version directive is strict.** `@dna 0.1;` is optional metadata and must
+    be complete on physical line 1 when present. The prototype accepts exactly
+    0.1, treats omission as implicit 0.1, and hard-rejects other versions
+    rather than guessing forward-compatible semantics.
 
 ## Reproduction
 
@@ -149,6 +168,7 @@ both conditions.
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -o dnac.exe compiler/dnac.cpp
 
 # individual smoke commands
+./dnac.exe spec --brief
 ./dnac.exe check examples/ledger_sum.dna
 ./dnac.exe translate examples/ledger_sum.dna --emit=cpp,rust --out-dir=build/manual
 ./dnac.exe build examples/ledger_sum.dna --emit=cpp --out=build/manual/ledger_sum.dll
