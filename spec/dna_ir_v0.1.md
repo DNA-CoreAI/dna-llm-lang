@@ -147,7 +147,7 @@ the prototype documents exact-assert failure behavior in `VALIDATION.md`.
 
 ## 7. v0.1.1 errata and implementation rulings
 
-The original v0.1 text contained three inconsistencies. This repository uses
+The original v0.1 text contained four inconsistencies. This repository uses
 the following rulings:
 
 1. **Assert comparisons:** although the first grammar draft only allowed an
@@ -160,6 +160,12 @@ the following rulings:
 3. **Composable constraints:** examples used constraint forms inside
    `implies`. Constraint primitives are therefore composable Boolean
    expression forms rather than top-level-only statements.
+4. **`u32` in the narrative ledger example:** the narrative example used a
+   `u32` field even though `u32` is not one of the 23 primitive scalar type
+   spellings in the normative table. The v0.1 prototype does not add a 24th
+   primitive; the checked-in `examples/ledger_sum.dna` uses `i32` for that
+   padding/count field instead. A future spec revision may either add `u32`
+   deliberately or remove it from the example.
 
 Additionally, arithmetic is strictly left-associative. This is intentional:
 there is no hidden precedence table for a model or user to remember.
