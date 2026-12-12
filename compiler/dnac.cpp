@@ -445,6 +445,9 @@ struct ExportDecl {
 
 struct Program {
     string module;
+    long long versionMajor = 0;
+    long long versionMinor = 1;
+    bool versionDeclared = false;
     long long memBytes = 0;
     long long steps = 0;
     vector<DataDecl> datas;
@@ -452,6 +455,9 @@ struct Program {
     vector<SolveDecl> solves;
     ExportDecl exportDecl;
 };
+
+static const long long kSupportedDnaMajor = 0;
+static const long long kSupportedDnaMinor = 1;
 
 // ---------------------------------------------------------------------------
 // Parser
@@ -737,8 +743,37 @@ struct Parser {
         fail("unknown statement");
     }
 
+    void versionDecl(Program& pg) {
+        const int versionLine = cur().line;
+        auto badVersion = [&](const string& msg) {
+            throw std::runtime_error(correctiveError("E009", versionLine, msg));
+        };
+        if (versionLine != 1) {
+            badVersion("@dna version declaration must be the first declaration on physical line 1 when present");
+        }
+        ++i;
+        if (!at(T_INT) || cur().line != versionLine) {
+            badVersion("@dna version declaration must be complete on line 1 as '@dna MAJOR.MINOR;'");
+        }
+        pg.versionMajor = integer();
+        if (!at(T_DOT) || cur().line != versionLine) {
+            badVersion("@dna version requires a single '.' separator as '@dna MAJOR.MINOR;'");
+        }
+        ++i;
+        if (!at(T_INT) || cur().line != versionLine) {
+            badVersion("@dna version requires a minor integer as '@dna MAJOR.MINOR;'");
+        }
+        pg.versionMinor = integer();
+        if (!at(T_SEMI) || cur().line != versionLine) {
+            badVersion("@dna version declaration must end with ';' on line 1");
+        }
+        ++i;
+        pg.versionDeclared = true;
+    }
+
     Program parse() {
         Program pg;
+        if (atAt("dna")) versionDecl(pg);
         if (!atAt("module")) fail("program must start with @module");
         ++i;
         pg.module = ident();
@@ -1152,6 +1187,12 @@ struct Validator {
     }
 
     void validate() {
+        if (pg.versionDeclared && (pg.versionMajor != kSupportedDnaMajor || pg.versionMinor != kSupportedDnaMinor)) {
+            throw std::runtime_error(correctiveError(
+                "E010", 1,
+                "unsupported @dna version " + std::to_string(pg.versionMajor) + "." + std::to_string(pg.versionMinor) +
+                    " - this dnac implements DNA-IR 0.1; use '@dna 0.1;' or omit the optional declaration"));
+        }
         if (pg.module.empty()) throw std::runtime_error("empty module name");
         if (pg.memBytes <= 0) throw std::runtime_error("@budget mem must be positive");
         if (pg.steps <= 0) throw std::runtime_error("@budget steps must be positive");
@@ -2350,6 +2391,8 @@ static Prepared prepare(const string& path) {
 
 static void printReport(const Prepared& p) {
     std::cout << "[dnac] parse/type check ok: module " << p.pg.module << "\n";
+    std::cout << "[dnac] language version: " << p.pg.versionMajor << "." << p.pg.versionMinor
+              << (p.pg.versionDeclared ? " (declared)\n" : " (implicit default)\n");
     std::cout << "[dnac] static resource report:\n"
               << "  data layout bytes   : " << p.budget.dataBytes << "\n"
               << "  fixed arena bytes   : " << p.budget.arenaBytes << "\n"
@@ -2439,6 +2482,7 @@ for i in LO..HI { ... }
 let x: scalar = expr;
 assert expr;
 
+@dna 0.1;
 @module canonical;
 @budget(mem = 1MB, steps = 4096);
 @data Input {

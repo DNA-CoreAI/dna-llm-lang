@@ -14,10 +14,10 @@ Section 7.
 
 1. **Low entropy:** the language has 23 orthogonal primitives and one standard
    spelling for each construct.
-2. **Explicit resource budget:** every module starts with
-   `@budget(mem = ..., steps = ...)`. A compiler must statically estimate
-   memory before code generation and must hard-reject a module whose estimate
-   exceeds the declared memory budget.
+2. **Explicit resource budget:** every module declares
+   `@budget(mem = ..., steps = ...)` immediately after `@module`. A compiler
+   must statically estimate memory before code generation and must hard-reject
+   a module whose estimate exceeds the declared memory budget.
 3. **Fixed contiguous layout:** all collections are fixed-size `vec` or
    `grid` values. There are no raw pointers, dynamic arrays, garbage
    collection, or implicit heap allocation in the language.
@@ -44,6 +44,11 @@ rather than an independent orthogonal primitive in the v0.1 count.
 ## 3. Lexical structure
 
 - Comments begin with `//` and continue to end of line.
+- A module may optionally begin with the physical-first-line metadata
+  directive `@dna 0.1;`. The complete directive must fit on line 1. The
+  directive form is part of the grammar rather than a comment so constrained
+  decoding and compiler validation can see it; it is metadata and is not one
+  of the 23 language primitives.
 - `IDENT` is `[a-zA-Z_][a-zA-Z0-9_]*`.
 - `INT_LIT` is a nonempty decimal digit sequence. Negative integers must be
   expressed by subtraction (for example `0 - 1`), because unary minus is not
@@ -57,7 +62,8 @@ rather than an independent orthogonal primitive in the v0.1 count.
 The machine-readable grammar lives in `../grammars/dna_v0.1.ebnf`. In short:
 
 ```ebnf
-program      ::= module_decl budget_decl data_decl* (exact_decl | solve_decl)+ export_decl ;
+program      ::= version_decl? module_decl budget_decl data_decl* (exact_decl | solve_decl)+ export_decl ;
+version_decl ::= "@dna" INT_LIT "." INT_LIT ";" ;
 module_decl  ::= "@module" IDENT ";" ;
 budget_decl  ::= "@budget" "(" "mem" "=" SIZE_LIT "," "steps" "=" INT_LIT ")" ";" ;
 data_decl    ::= "@data" IDENT "{" field_decl+ "}" ;
@@ -66,14 +72,18 @@ solve_decl   ::= "@solve" IDENT "(" param_list? ")" "{" solve_stmt+ "}" ;
 export_decl  ::= "@export" "c_abi" IDENT "(" param_list? ")" "->" scalar_type ";" ;
 ```
 
-Top-level declarations are ordered: exactly one `@module`, exactly one
-`@budget`, zero or more `@data` blocks, one or more `@exact`/`@solve` blocks,
-and exactly one terminal `@export`.
+Top-level declarations are ordered: at most one leading `@dna` version
+directive, exactly one `@module`, exactly one `@budget`, zero or more `@data`
+blocks, one or more `@exact`/`@solve` blocks, and exactly one terminal
+`@export`.
 
 The token spellings, ordering, and parameter/result shapes of `@module`,
 `@budget`, and `@export` are a stable-format contract for external analyzers:
 tools may parse those declarations without invoking `dnac`, and incompatible
-surface-format changes require a language-specification version bump.
+surface-format changes require a language-specification version bump. The
+optional `@dna` directive is deliberately outside that triple so legacy v0.1
+files remain valid; analyzers that consume versioned files must skip exactly
+one leading `@dna MAJOR.MINOR;` line before reading `@module`.
 
 ## 5. Types
 
@@ -152,8 +162,9 @@ the prototype documents exact-assert failure behavior in `VALIDATION.md`.
 
 ## 7. v0.1.1 errata and implementation rulings
 
-The original v0.1 text contained four inconsistencies. This repository uses
-the following rulings:
+The original v0.1 text contained four inconsistencies. Rulings 1-4 resolve
+those inconsistencies; ruling 5 is an additive anti-forgetting metadata
+clarification adopted by this repository:
 
 1. **Assert comparisons:** although the first grammar draft only allowed an
    arithmetic expression after `assert`, examples used forms such as
@@ -171,6 +182,14 @@ the following rulings:
    primitive; the checked-in `examples/ledger_sum.dna` uses `i32` for that
    padding/count field instead. A future spec revision may either add `u32`
    deliberately or remove it from the example.
+5. **Optional `@dna` version directive:** a file may begin with `@dna 0.1;`
+   as a complete physical-first-line declaration. The directive spelling is
+   grammatical rather than a comment because comments disappear before both
+   constrained decoding and compiler validation. It is metadata, not a 24th
+   primitive. Omitting it means implicit v0.1 for backward compatibility.
+   This prototype accepts exactly version 0.1 and hard-rejects mismatches;
+   warning-and-continuing would imply forward-compatibility semantics that
+   v0.1 does not define.
 
 Additionally, arithmetic is strictly left-associative. This is intentional:
 there is no hidden precedence table for a model or user to remember.
@@ -180,6 +199,7 @@ there is no hidden precedence table for a model or user to remember.
 A v0.1 compiler prototype must provide at least:
 
 ```sh
+dnac spec --brief
 dnac check file.dna
 dnac translate file.dna --emit=cpp,rust --out-dir=DIR
 dnac build file.dna --emit=cpp --out=LIB

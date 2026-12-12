@@ -22,6 +22,7 @@ for i in LO..HI { ... }
 let x: scalar = expr;
 assert expr;
 
+@dna 0.1;
 @module canonical;
 @budget(mem = 1MB, steps = 4096);
 @data Input {

@@ -2,8 +2,12 @@
 # This file uses standard EBNF notation for documentation and EBNF-oriented
 # guided-decoding integrations. Comments are not part of the grammar.
 
-program      ::= module_decl budget_decl data_decl* (exact_decl | solve_decl)+ export_decl ;
+program      ::= version_decl? module_decl budget_decl data_decl* (exact_decl | solve_decl)+ export_decl ;
 
+# version_decl is a metadata directive, not a language primitive. When present,
+# it must occupy physical line 1 as a complete declaration; that line constraint
+# is lexical/layout validation outside the expressiveness of context-free EBNF.
+version_decl ::= "@dna" INT_LIT "." INT_LIT ";" ;
 module_decl  ::= "@module" IDENT ";" ;
 budget_decl  ::= "@budget" "(" "mem" "=" SIZE_LIT "," "steps" "=" INT_LIT ")" ";" ;
 

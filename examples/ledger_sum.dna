@@ -1,3 +1,4 @@
+@dna 0.1;
 @module ledger_sum;
 @budget(mem = 1MB, steps = 1024);
 

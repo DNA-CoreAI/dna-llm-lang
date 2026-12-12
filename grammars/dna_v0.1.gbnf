@@ -1,5 +1,6 @@
-root ::= module-decl budget-decl data-decl* def-decl+ export-decl
+root ::= version-decl? module-decl budget-decl data-decl* def-decl+ export-decl
 
+version-decl ::= at-dna int-lit dot int-lit semi
 module-decl ::= at-module ident semi
 budget-decl ::= at-budget lp mem assign size-lit comma steps assign int-lit rp semi
 
@@ -58,6 +59,7 @@ param-rest ::= comma param
 param ::= ident colon param-type
 param-type ::= type-expr | ident
 
+at-dna ::= "@dna" req-ws
 at-module ::= "@module" req-ws
 at-budget ::= "@budget" ws
 at-data ::= "@data" req-ws
