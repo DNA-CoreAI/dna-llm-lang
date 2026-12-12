@@ -1,0 +1,41 @@
+# Build outputs
+build/
+dist/
+out/
+target/
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.dylib
+*.exe
+*.pdb
+*.ilk
+*.exp
+
+# Generated compiler outputs
+*.generated.cpp
+*.generated.rs
+
+# Rust/Cargo
+Cargo.lock
+.cargo/
+
+# Python test/cache artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Editor/OS noise
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Local scratch
+tmp/
+*.log

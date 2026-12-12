@@ -1,0 +1,127 @@
+# dna-llm-lang
+
+**dna-llm-lang** is an independent, clean-room open-source prototype of the
+DNA-IR v0.1 language: a tiny AI-oriented intermediate representation with
+compile-time resource budgets and translation to C++17 and Rust.
+
+This repository is intentionally separate from any private solver or runtime
+implementation. The solver included in the generated prototype code is a
+small textbook backtracker, present only so the end-to-end language pipeline
+can be tested. No private constraint-propagation engine, internal solver
+algorithm, benchmark artifact, or patent-unpublished implementation detail is
+part of this repository.
+
+> **Status: v0.1 prototype / technology preview.** The parser, budget gate,
+> C++ emitter, Rust emitter, grammar files, and acceptance harness are real
+> and executable, but the language is not yet production complete. See
+> [`VALIDATION.md`](VALIDATION.md) for exact gate evidence and honest known
+> deviations.
+
+## What is here
+
+- `spec/dna_ir_v0.1.md` — public language specification, including v0.1.1
+  errata decisions.
+- `grammars/dna_v0.1.ebnf` — standard EBNF grammar.
+- `grammars/dna_v0.1.gbnf` — llama.cpp-style GBNF constrained-decoding
+  grammar.
+- `compiler/dnac.cpp` — single-file, zero-heavy-dependency C++17 compiler
+  prototype.
+- `examples/` — small `.dna` modules used as executable acceptance tests.
+- `tests/` — grammar and end-to-end acceptance harnesses.
+
+## Design rules implemented in v0.1
+
+1. **Low-entropy surface language** — 23 orthogonal primitives, no macros,
+   no implicit memory allocation, and a deliberately small statement set.
+2. **Mandatory `@budget(mem = ..., steps = ...)`** — every module declares a
+   memory and step budget. `dnac check` performs a conservative static memory
+   estimate and rejects over-budget modules with a nonzero exit before any
+   code generation.
+3. **Static contiguous layouts** — `vec<T, N>` and `grid<T, R, C>` are fixed
+   size; generated C++ uses `alignas(64)` structures, `__restrict` pointers,
+   a fixed static arena for mutable solver state, and a pure C ABI.
+4. **No hidden solver dependency** — `@solve` is compiled to a transparent,
+   textbook finite-domain backtracking loop with a runtime step fuse.
+5. **One source, multiple targets** — `dnac translate` can emit both C++17
+   and Rust from the same `.dna` module.
+
+## Quick start
+
+Requirements for the C++ path:
+
+- a C++17 compiler (validated locally with TDM-GCC/g++ 10.3 on Windows);
+- Python 3.10+ only for the acceptance harnesses (the compiler itself is C++17).
+
+Build `dnac`:
+
+```sh
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -o dnac.exe compiler/dnac.cpp
+```
+
+Static-check a module:
+
+```sh
+./dnac.exe check examples/ledger_sum.dna
+```
+
+Translate one source to both targets:
+
+```sh
+./dnac.exe translate examples/ledger_sum.dna --emit=cpp,rust --out-dir=dist
+```
+
+Build a native shared library through the generated C++17 path:
+
+```sh
+./dnac.exe build examples/ledger_sum.dna --emit=cpp --out=dist/ledger_sum.dll
+```
+
+`dnac build` copies generated source into an ASCII-only temporary build lane
+before invoking `g++`, then copies the artifact back. This avoids a known
+MinGW failure mode when the repository path contains non-ASCII characters.
+
+Run the acceptance suite:
+
+```sh
+python tests/run_acceptance.py
+```
+
+The harness reports grammar validity, compile-time budget rejection, C++/Rust
+compilation, and runtime result equality. If Rust is not installed, the harness
+marks the Rust execution gate as skipped/environment-blocked rather than
+pretending it passed.
+
+## Constraint decoding
+
+`grammars/dna_v0.1.gbnf` is intended for llama.cpp-style grammar-constrained
+sampling. Example:
+
+```sh
+llama-cli \
+  -m ./models/your-local-model.gguf \
+  --grammar-file ./grammars/dna_v0.1.gbnf \
+  -p "Write a 12x12 board validation module with a 4MB memory budget."
+```
+
+`grammars/dna_v0.1.ebnf` is the reference form for tools that accept EBNF,
+such as vLLM guided grammar integrations. The EBNF/GBNF pair constrains syntax
+only; `dnac check` remains the authoritative semantic and budget gate.
+
+## License and licensing intent
+
+The v0.1 repository skeleton, language specification, grammars, compiler
+prototype, examples, and tests are currently provided under the permissive
+MIT license unless an individual file states otherwise.
+
+The longer-term upstream project intends to explore dual licensing for the
+compiler/runtime components (permissive/open use plus a commercial license for
+closed commercial embedding). That intent is documented here only; no such
+additional restriction is imposed on this v0.1 repository snapshot.
+
+## Clean-room boundary
+
+Only the public DNA-IR specification, its published errata, and the clean-room
+single-file prototype implementation explicitly authorized for reuse were used
+to bootstrap this repository. Nothing is copied from private solver cores,
+private tooling, benchmark results, or internal implementation artifacts.
+Please keep that boundary intact in future contributions.

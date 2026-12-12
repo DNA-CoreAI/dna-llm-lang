@@ -1,0 +1,12 @@
+# DNA-IR source modules
+*.dna linguist-language=DNA-IR text eol=lf
+
+# Grammar files are text and should keep stable line endings
+*.ebnf text eol=lf
+*.gbnf text eol=lf
+
+# Generated/native artifacts are binary
+*.dll binary
+*.so binary
+*.a binary
+*.exe binary
