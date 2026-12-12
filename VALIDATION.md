@@ -69,8 +69,8 @@ directory. `dnac build` succeeded (exit 0). The visible compile lane in the
 log was ASCII-only:
 
 ```text
-C:\Users\svip9\AppData\Local\Temp/dnac_build_lane/ledger_sum.cpp
-C:\Users\svip9\AppData\Local\Temp/dnac_build_lane/ledger_sum.dll
+<USER>/dnac_build_lane/ledger_sum.cpp
+<USER>/dnac_build_lane/ledger_sum.dll
 ```
 
 and the resulting DLL was copied back to the non-ASCII output directory.
