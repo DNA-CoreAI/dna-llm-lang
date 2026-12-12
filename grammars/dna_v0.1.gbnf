@@ -1,0 +1,108 @@
+root ::= module-decl budget-decl data-decl* def-decl+ export-decl
+
+module-decl ::= at-module ident semi
+budget-decl ::= at-budget lp mem assign size-lit comma steps assign int-lit rp semi
+
+data-decl ::= at-data ident lb field-decl+ rb
+field-decl ::= ident colon type-expr semi
+
+type-expr ::= scalar-type | vec-type | grid-type
+scalar-type ::= bool-type | u8-type | i32-type | i64-type | u64-type | exact-type
+bool-type ::= "bool" ws
+u8-type ::= "u8" ws
+i32-type ::= "i32" ws
+i64-type ::= "i64" ws
+u64-type ::= "u64" ws
+exact-type ::= "exact" lt int-digits gt
+vec-type ::= "vec" lt scalar-type comma int-digits gt
+grid-type ::= "grid" lt scalar-type comma int-digits comma int-digits gt
+
+def-decl ::= exact-decl | solve-decl
+exact-decl ::= at-exact ident lp param-list? rp arrow scalar-type lb exact-stmt+ rb
+exact-stmt ::= let-stmt | for-exact-stmt | assert-stmt | return-stmt
+let-stmt ::= kw-let ident colon scalar-type assign expr semi
+for-exact-stmt ::= kw-for ident kw-in int-lit dotdot int-lit lb exact-stmt+ rb
+assert-stmt ::= kw-assert expr semi
+return-stmt ::= kw-return expr semi
+
+solve-decl ::= at-solve ident lp param-list? rp lb solve-stmt+ rb
+solve-stmt ::= var-stmt | let-stmt | for-solve-stmt | constraint-stmt
+var-stmt ::= kw-var ident colon type-expr kw-domain int-lit dotdot int-lit semi
+for-solve-stmt ::= kw-for ident kw-in int-lit dotdot int-lit lb solve-stmt+ rb
+constraint-stmt ::= expr semi
+
+expr ::= arith-expr cmp-tail?
+cmp-tail ::= cmp-op arith-expr
+arith-expr ::= term arith-tail*
+arith-tail ::= arith-op term
+arith-op ::= plus | minus | star | slash
+term ::= int-lit | bool-lit | constraint-call | ref-expr | lp expr rp
+bool-lit ::= true-lit | false-lit
+true-lit ::= "true" ws
+false-lit ::= "false" ws
+
+constraint-call ::= alldiff-call | atmost-call | sum-call | implies-call
+alldiff-call ::= "alldiff" lp ref-expr rp
+atmost-call ::= "atmost" lp arith-expr comma ref-expr comma arith-expr rp
+sum-call ::= "sum" lp ref-expr rp
+implies-call ::= "implies" lp expr comma expr rp
+
+ref-expr ::= ident accessor*
+accessor ::= dot ident | lsq arith-expr index-second? rsq
+index-second ::= comma arith-expr
+cmp-op ::= eq | ne | le | ge | lt | gt
+
+export-decl ::= at-export kw-c-abi ident lp param-list? rp arrow scalar-type semi
+param-list ::= param param-rest*
+param-rest ::= comma param
+param ::= ident colon param-type
+param-type ::= type-expr | ident
+
+at-module ::= "@module" req-ws
+at-budget ::= "@budget" ws
+at-data ::= "@data" req-ws
+at-exact ::= "@exact" req-ws
+at-solve ::= "@solve" req-ws
+at-export ::= "@export" req-ws
+kw-c-abi ::= "c_abi" req-ws
+kw-let ::= "let" req-ws
+kw-for ::= "for" req-ws
+kw-in ::= "in" req-ws
+kw-assert ::= "assert" req-ws
+kw-return ::= "return" req-ws
+kw-var ::= "var" req-ws
+kw-domain ::= "domain" req-ws
+mem ::= "mem" ws
+steps ::= "steps" ws
+
+ident ::= [a-zA-Z_] [a-zA-Z0-9_]* ws
+int-lit ::= int-digits ws
+int-digits ::= [0-9]+
+size-lit ::= int-digits size-unit ws
+size-unit ::= "KB" | "MB"
+
+ws ::= [ \t\n\r]*
+req-ws ::= [ \t\n\r]+
+semi ::= ";" ws
+comma ::= "," ws
+lp ::= "(" ws
+rp ::= ")" ws
+lb ::= "{" ws
+rb ::= "}" ws
+lsq ::= "[" ws
+rsq ::= "]" ws
+dot ::= "." ws
+colon ::= ":" ws
+assign ::= "=" ws
+eq ::= "==" ws
+ne ::= "!=" ws
+le ::= "<=" ws
+ge ::= ">=" ws
+lt ::= "<" ws
+gt ::= ">" ws
+plus ::= "+" ws
+minus ::= "-" ws
+star ::= "*" ws
+slash ::= "/" ws
+dotdot ::= ".." ws
+arrow ::= "->" ws

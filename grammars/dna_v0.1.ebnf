@@ -1,0 +1,58 @@
+# DNA-IR v0.1 reference EBNF
+# This file uses standard EBNF notation for documentation and EBNF-oriented
+# guided-decoding integrations. Comments are not part of the grammar.
+
+program      ::= module_decl budget_decl data_decl* (exact_decl | solve_decl)+ export_decl ;
+
+module_decl  ::= "@module" IDENT ";" ;
+budget_decl  ::= "@budget" "(" "mem" "=" SIZE_LIT "," "steps" "=" INT_LIT ")" ";" ;
+
+data_decl    ::= "@data" IDENT "{" field_decl+ "}" ;
+field_decl   ::= IDENT ":" type_expr ";" ;
+
+type_expr    ::= scalar_type
+               | "vec" "<" scalar_type "," INT_LIT ">"
+               | "grid" "<" scalar_type "," INT_LIT "," INT_LIT ">" ;
+
+scalar_type  ::= "bool" | "u8" | "i32" | "i64" | "u64" | "exact" "<" INT_LIT ">" ;
+
+exact_decl   ::= "@exact" IDENT "(" param_list? ")" "->" scalar_type "{" exact_stmt+ "}" ;
+exact_stmt   ::= "let" IDENT ":" scalar_type "=" expr ";"
+               | "for" IDENT "in" INT_LIT ".." INT_LIT "{" exact_stmt+ "}"
+               | "assert" expr ";"
+               | "return" expr ";" ;
+
+solve_decl   ::= "@solve" IDENT "(" param_list? ")" "{" solve_stmt+ "}" ;
+solve_stmt   ::= "var" IDENT ":" type_expr "domain" INT_LIT ".." INT_LIT ";"
+               | "let" IDENT ":" scalar_type "=" expr ";"
+               | "for" IDENT "in" INT_LIT ".." INT_LIT "{" solve_stmt+ "}"
+               | expr ";" ;
+
+# v0.1.1 composable constraint expressions. Arithmetic is intentionally
+# left-associative; there is no hidden operator-precedence table.
+expr         ::= arith_expr (cmp_op arith_expr)? ;
+arith_expr   ::= term (("+" | "-" | "*" | "/") term)* ;
+term         ::= INT_LIT
+               | "true"
+               | "false"
+               | ref_expr
+               | constraint_call
+               | "(" expr ")" ;
+
+constraint_call
+             ::= "alldiff" "(" ref_expr ")"
+               | "atmost" "(" arith_expr "," ref_expr "," arith_expr ")"
+               | "sum" "(" ref_expr ")"
+               | "implies" "(" expr "," expr ")" ;
+
+ref_expr     ::= IDENT ("." IDENT | "[" arith_expr ("," arith_expr)? "]")* ;
+cmp_op       ::= "==" | "!=" | "<=" | ">=" | "<" | ">" ;
+
+export_decl  ::= "@export" "c_abi" IDENT "(" param_list? ")" "->" scalar_type ";" ;
+
+param_list   ::= param ("," param)* ;
+param        ::= IDENT ":" (type_expr | IDENT) ;
+
+SIZE_LIT     ::= INT_LIT ("KB" | "MB") ;
+INT_LIT      ::= [0-9]+ ;
+IDENT        ::= [a-zA-Z_] [a-zA-Z0-9_]* ;
