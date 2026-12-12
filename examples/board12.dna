@@ -1,0 +1,20 @@
+@module board12;
+@budget(mem = 4MB, steps = 200000);
+
+@data Board12 {
+    clues:   grid<u8, 12, 12>;
+    blocked: grid<bool, 12, 12>;
+}
+
+@solve solve_board(b: Board12) {
+    var cell: grid<u8, 12, 12> domain 0..4;
+
+    for r in 0..12 {
+        for c in 0..12 {
+            implies(b.blocked[r, c] == true, cell[r, c] == 0);
+            implies(b.clues[r, c] <= 4, cell[r, c] == b.clues[r, c]);
+        }
+    }
+}
+
+@export c_abi solve_board(b: Board12) -> i32;

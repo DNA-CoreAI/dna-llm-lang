@@ -1,0 +1,14 @@
+@module ledger_sum;
+@budget(mem = 1MB, steps = 1024);
+
+@data LedgerBatch {
+    amounts: vec<i64, 256>;
+    count:   i32;
+}
+
+@exact sum_batch(b: LedgerBatch) -> exact<64> {
+    assert 256 == 256;
+    return sum(b.amounts);
+}
+
+@export c_abi sum_batch(b: LedgerBatch) -> i64;

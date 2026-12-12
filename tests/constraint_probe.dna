@@ -1,0 +1,19 @@
+@module constraint_probe;
+@budget(mem = 1MB, steps = 10000);
+
+@data ProbeInput {
+    limit: i64;
+    forbidden: vec<i32, 3>;
+}
+
+@solve solve_probe(inp: ProbeInput) {
+    var x: vec<u8, 3> domain 0..5;
+    alldiff(x);
+    atmost(1, x, 0);
+    sum(x) == inp.limit;
+    implies(x[0] == 1, x[1] != 1);
+    let total: i64 = sum(x);
+    total == inp.limit;
+}
+
+@export c_abi solve_probe(inp: ProbeInput) -> i32;

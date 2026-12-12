@@ -1,0 +1,13 @@
+@module fail_budget;
+@budget(mem = 1KB, steps = 1000);
+
+@data OversizedInput {
+    cells: grid<u64, 64, 64>;
+}
+
+@solve solve_big(inp: OversizedInput) {
+    var x: grid<u8, 64, 64> domain 0..9;
+    sum(x) >= 0;
+}
+
+@export c_abi solve_big(inp: OversizedInput) -> i32;
