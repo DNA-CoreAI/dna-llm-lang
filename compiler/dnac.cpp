@@ -32,6 +32,145 @@ using std::vector;
 
 namespace {
 
+static const char kSpecRefreshHint[] = "Run 'dnac spec --brief' to refresh all 23 primitives.";
+
+static bool identChar(char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+}
+
+static string correctiveError(const string& code, int line, string message) {
+    while (!message.empty() && message.back() == '.') message.pop_back();
+    return "error[" + code + "]: " + message + " (line " + std::to_string(line) + "). " + kSpecRefreshHint;
+}
+
+static size_t findWord(const string& text, const string& word, size_t start = 0) {
+    size_t pos = start;
+    while ((pos = text.find(word, pos)) != string::npos) {
+        const size_t end = pos + word.size();
+        const bool leftOk = pos == 0 || !identChar(text[pos - 1]);
+        const bool rightOk = end >= text.size() || !identChar(text[end]);
+        if (leftOk && rightOk) return pos;
+        pos = end;
+    }
+    return string::npos;
+}
+
+static string trimCopy(const string& s) {
+    size_t first = 0;
+    while (first < s.size() && std::isspace(static_cast<unsigned char>(s[first]))) ++first;
+    size_t last = s.size();
+    while (last > first && std::isspace(static_cast<unsigned char>(s[last - 1]))) --last;
+    return s.substr(first, last - first);
+}
+
+static bool startsWithWord(const string& text, const string& word) {
+    return text.size() >= word.size() && text.compare(0, word.size(), word) == 0 &&
+           (text.size() == word.size() || !identChar(text[word.size()]));
+}
+
+static size_t skipSpaces(const string& text, size_t pos) {
+    while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos]))) ++pos;
+    return pos;
+}
+
+static bool wordFollowedByNameAndParen(const string& line, const string& word) {
+    size_t pos = findWord(line, word);
+    if (pos == string::npos) return false;
+    pos = skipSpaces(line, pos + word.size());
+    if (pos >= line.size() || !(std::isalpha(static_cast<unsigned char>(line[pos])) || line[pos] == '_')) return false;
+    while (pos < line.size() && identChar(line[pos])) ++pos;
+    pos = skipSpaces(line, pos);
+    return pos < line.size() && line[pos] == '(';
+}
+
+static bool javascriptStyleVar(const string& line) {
+    size_t pos = findWord(line, "var");
+    if (pos == string::npos) return false;
+    pos = skipSpaces(line, pos + 3);
+    if (pos >= line.size() || !(std::isalpha(static_cast<unsigned char>(line[pos])) || line[pos] == '_')) return false;
+    while (pos < line.size() && identChar(line[pos])) ++pos;
+    pos = skipSpaces(line, pos);
+    if (pos >= line.size()) return false;
+    if (line[pos] == '=' || line[pos] == ';') return true;
+    if (line[pos] != ':') return false;
+    const size_t eq = line.find('=', pos);
+    const size_t domain = findWord(line, "domain", pos);
+    return eq != string::npos && (domain == string::npos || eq < domain);
+}
+
+static bool pythonBlockColon(const string& trimmed) {
+    if (trimmed.empty() || trimmed.back() != ':') return false;
+    static const char* words[] = {"def", "class", "if", "elif", "else", "for", "while", "try", "except", "finally", "with"};
+    for (const char* word : words) {
+        if (startsWithWord(trimmed, word)) return true;
+    }
+    return false;
+}
+
+// Cheap pre-parse orientation scan. DNA has no string literals, so stripping
+// // comments line-by-line is sufficient for these foreign-syntax heuristics.
+static void scanConfusedSyntax(const string& src) {
+    std::istringstream in(src);
+    string raw;
+    int lineNo = 0;
+    while (std::getline(in, raw)) {
+        ++lineNo;
+        string line = raw;
+        const size_t comment = line.find("//");
+        if (comment != string::npos) line.erase(comment);
+        const string trimmed = trimCopy(line);
+        if (trimmed.empty()) continue;
+
+        const size_t forPos = findWord(line, "for");
+        if (forPos != string::npos) {
+            const size_t after = skipSpaces(line, forPos + 3);
+            if (after < line.size() && line[after] == '(') {
+                throw std::runtime_error(correctiveError(
+                    "E001", lineNo,
+                    "C-style for-loop is not valid in .dna - use 'for i in 0..N { ... }'"));
+            }
+        }
+        if (findWord(line, "while") != string::npos) {
+            throw std::runtime_error(correctiveError(
+                "E002", lineNo,
+                "while-loop is not valid in .dna - use a compile-time bounded 'for i in 0..N { ... }' loop instead"));
+        }
+        static const char* fnWords[] = {"def", "func", "fn"};
+        for (const char* word : fnWords) {
+            if (wordFollowedByNameAndParen(line, word)) {
+                throw std::runtime_error(correctiveError(
+                    "E003", lineNo,
+                    string(word) + " function syntax is not valid in .dna - declare exact work with '@exact name(...) -> type { ... }' or search with '@solve name(...) { ... }'"));
+            }
+        }
+        if (javascriptStyleVar(line)) {
+            throw std::runtime_error(correctiveError(
+                "E004", lineNo,
+                "JavaScript-style var declaration is not valid in .dna - use 'let x: scalar = expr;' in @exact or 'var x: type domain LO..HI;' in @solve"));
+        }
+        if (findWord(line, "printf") != string::npos || findWord(line, "cout") != string::npos) {
+            throw std::runtime_error(correctiveError(
+                "E005", lineNo,
+                "printf/cout I/O is not valid in .dna - return values through @exact or @export instead"));
+        }
+        if (wordFollowedByNameAndParen(line, "class") || startsWithWord(trimmed, "class")) {
+            throw std::runtime_error(correctiveError(
+                "E006", lineNo,
+                "class syntax is not valid in .dna - use '@data Name { field: type; }' for fixed-layout records"));
+        }
+        if (pythonBlockColon(trimmed)) {
+            throw std::runtime_error(correctiveError(
+                "E007", lineNo,
+                "Python-style ':' indentation blocks are not valid in .dna - use braces '{ ... }' and terminate statements with ';'"));
+        }
+        if (trimmed.rfind("#include", 0) == 0) {
+            throw std::runtime_error(correctiveError(
+                "E008", lineNo,
+                "#include is not valid in .dna - modules are self-contained; use @data and the 23 primitives instead of C/C++ imports"));
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Lexer
 // ---------------------------------------------------------------------------
@@ -331,7 +470,12 @@ struct Parser {
     bool atId(const char* w) const { return ts[i].k == T_IDENT && ts[i].s == w; }
 
     [[noreturn]] void fail(const string& msg) const {
-        throw std::runtime_error("line " + std::to_string(cur().line) + ": " + msg);
+        if (msg.find("expected ';'") != string::npos) {
+            throw std::runtime_error(correctiveError(
+                "E007", cur().line,
+                "missing ';' - Python-style newline or indentation does not end statements in .dna; terminate statements with ';' and use '{ ... }' blocks"));
+        }
+        throw std::runtime_error(correctiveError("E099", cur().line, msg));
     }
 
     void expect(TK k, const char* what) {
@@ -2184,7 +2328,9 @@ struct Prepared {
 
 static Prepared prepare(const string& path) {
     Prepared out;
-    Lexer lx(readFile(path));
+    const string src = readFile(path);
+    scanConfusedSyntax(src);
+    Lexer lx(src);
     Parser ps(lx.run());
     out.pg = ps.parse();
     Validator validator(out.pg);
@@ -2472,7 +2618,9 @@ int main(int argc, char** argv) {
         }
         return usage();
     } catch (const std::exception& e) {
-        std::cerr << "dnac error: " << e.what() << "\n";
+        const string what = e.what();
+        if (what.rfind("error[E", 0) == 0) std::cerr << what << "\n";
+        else std::cerr << "dnac error: " << what << "\n";
         return 1;
     }
 }
