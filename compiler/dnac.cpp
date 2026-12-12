@@ -83,6 +83,38 @@ static bool wordFollowedByNameAndParen(const string& line, const string& word) {
     return pos < line.size() && line[pos] == '(';
 }
 
+static bool shapedWhileLoop(const string& line, const string& trimmed) {
+    const size_t pos = findWord(line, "while");
+    if (pos == string::npos || !startsWithWord(trimmed, "while")) return false;
+    const size_t after = skipSpaces(line, pos + 5);
+    if (after >= line.size()) return false;
+    return line[after] == '(' || trimmed.back() == '{' || trimmed.back() == ':';
+}
+
+static bool shapedPrintfCall(const string& line) {
+    const size_t pos = findWord(line, "printf");
+    if (pos == string::npos) return false;
+    const size_t after = skipSpaces(line, pos + 6);
+    return after < line.size() && line[after] == '(';
+}
+
+static bool shapedCoutUse(const string& line) {
+    const size_t pos = findWord(line, "cout");
+    if (pos == string::npos) return false;
+    const size_t after = skipSpaces(line, pos + 4);
+    return after + 1 < line.size() && line[after] == '<' && line[after + 1] == '<';
+}
+
+static bool shapedClassDecl(const string& line, const string& trimmed) {
+    const size_t pos = findWord(line, "class");
+    if (pos == string::npos || !startsWithWord(trimmed, "class")) return false;
+    size_t after = skipSpaces(line, pos + 5);
+    if (after >= line.size() || !(std::isalpha(static_cast<unsigned char>(line[after])) || line[after] == '_')) return false;
+    while (after < line.size() && identChar(line[after])) ++after;
+    after = skipSpaces(line, after);
+    return after < line.size() && (line[after] == '{' || line[after] == ':' || line[after] == '(');
+}
+
 static bool javascriptStyleVar(const string& line) {
     size_t pos = findWord(line, "var");
     if (pos == string::npos) return false;
@@ -130,7 +162,7 @@ static void scanConfusedSyntax(const string& src) {
                     "C-style for-loop is not valid in .dna - use 'for i in 0..N { ... }'"));
             }
         }
-        if (findWord(line, "while") != string::npos) {
+        if (shapedWhileLoop(line, trimmed)) {
             throw std::runtime_error(correctiveError(
                 "E002", lineNo,
                 "while-loop is not valid in .dna - use a compile-time bounded 'for i in 0..N { ... }' loop instead"));
@@ -148,12 +180,12 @@ static void scanConfusedSyntax(const string& src) {
                 "E004", lineNo,
                 "JavaScript-style var declaration is not valid in .dna - use 'let x: scalar = expr;' in @exact or 'var x: type domain LO..HI;' in @solve"));
         }
-        if (findWord(line, "printf") != string::npos || findWord(line, "cout") != string::npos) {
+        if (shapedPrintfCall(line) || shapedCoutUse(line)) {
             throw std::runtime_error(correctiveError(
                 "E005", lineNo,
                 "printf/cout I/O is not valid in .dna - return values through @exact or @export instead"));
         }
-        if (wordFollowedByNameAndParen(line, "class") || startsWithWord(trimmed, "class")) {
+        if (shapedClassDecl(line, trimmed)) {
             throw std::runtime_error(correctiveError(
                 "E006", lineNo,
                 "class syntax is not valid in .dna - use '@data Name { field: type; }' for fixed-layout records"));
