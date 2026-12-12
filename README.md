@@ -1,107 +1,45 @@
-# dna-llm-lang
+# Dna-llm-lang
 
-**dna-llm-lang** is an independent, clean-room open-source prototype of the
-DNA-IR v0.1 language: a tiny AI-oriented intermediate representation with
-compile-time resource budgets and translation to C++17 and Rust.
+**A minimal, AI-native low-level language (`.dna`) with compile-time memory budgets and deterministic translation to C++17 and Rust.**
 
-This repository is intentionally separate from any private solver or runtime
-implementation. The solver included in the generated prototype code is a
-small textbook backtracker, present only so the end-to-end language pipeline
-can be tested. No private constraint-propagation engine, internal solver
-algorithm, benchmark artifact, or patent-unpublished implementation detail is
-part of this repository.
+> **Status: v0.1 Technology Preview** — The parser, `@budget` static gate, C++17/Rust emitters, EBNF/GBNF grammars, and 14/14 acceptance harness are executable today. See [`VALIDATION.md`](VALIDATION.md) for gate evidence and known v0.1 boundaries, and [`DESIGN.md`](DESIGN.md) for our **32-primitive permanent cap**.
 
-> **Status: v0.1 prototype / technology preview.** The parser, budget gate,
-> C++ emitter, Rust emitter, grammar files, and acceptance harness are real
-> and executable, but the language is not yet production complete. See
-> [`VALIDATION.md`](VALIDATION.md) for exact gate evidence and honest known
-> deviations.
+## Why `.dna`?
 
-## What is here
+Mainstream languages carry huge syntax surfaces, hidden allocations, and undefined behavior—causing LLMs to hallucinate syntax or blow up memory on low-level code.
 
-- `spec/dna_ir_v0.1.md` — public language specification, including v0.1.1
-  errata decisions.
-- `grammars/dna_v0.1.ebnf` — standard EBNF grammar.
-- `grammars/dna_v0.1.gbnf` — llama.cpp-style GBNF constrained-decoding
-  grammar.
-- `compiler/dnac.cpp` — single-file, zero-heavy-dependency C++17 compiler
-  prototype.
-- `examples/` — small `.dna` modules used as executable acceptance tests.
-- `tests/` — grammar and end-to-end acceptance harnesses.
+**`.dna` narrows the surface to 23 orthogonal primitives** so AI agents can write fast, deterministic compute kernels with guardrails enforced *before* compilation:
 
-## Agent mounting note
+- **Zero-hallucination grammar**: ships with ready-to-use `EBNF` & `GBNF` files for `llama.cpp` / `vLLM` constrained decoding, plus [`CHEATSHEET.md`](CHEATSHEET.md) (`dnac spec --brief`) for cloud LLMs.
+- **Compile-time `@budget` fuse**: every module declares `@budget(mem = ..., steps = ...)`. `dnac check` statically estimates memory and rejects over-budget modules before code generation.
+- **Cache-friendly C ABI output**: fixed-size `vec<T, N>` / `grid<T, R, C>`, `alignas(64)` structs, `__restrict` pointers, static mutable arena, and dual C++17 + Rust targets from one source.
+- **Zero hidden dependencies**: single-file C++17 compiler (`compiler/dnac.cpp`) with a transparent textbook backtracker for testing `@solve` end-to-end.
 
-Before authoring or repairing `.dna`, read [`CHEATSHEET.md`](CHEATSHEET.md)
-(or run `dnac spec --brief`). It is the intentionally thin primitive refresher
-for AI agents; keep it in context instead of guessing syntax from other
-languages.
+## Quick Start
 
-## Design rules implemented in v0.1
-
-1. **Low-entropy surface language** — 23 orthogonal primitives, no macros,
-   no implicit memory allocation, and a deliberately small statement set.
-2. **Mandatory `@budget(mem = ..., steps = ...)`** — every module declares a
-   memory and step budget. `dnac check` performs a conservative static memory
-   estimate and rejects over-budget modules with a nonzero exit before any
-   code generation.
-3. **Static contiguous layouts** — `vec<T, N>` and `grid<T, R, C>` are fixed
-   size; generated C++ uses `alignas(64)` structures, `__restrict` pointers,
-   a fixed static arena for mutable solver state, and a pure C ABI.
-4. **No hidden solver dependency** — `@solve` is compiled to a transparent,
-   textbook finite-domain backtracking loop with a runtime step fuse.
-5. **One source, multiple targets** — `dnac translate` can emit both C++17
-   and Rust from the same `.dna` module.
-
-## Quick start
-
-Requirements for the C++ path:
-
-- a C++17 compiler (validated locally with TDM-GCC/g++ 10.3 on Windows);
-- Python 3.10+ only for the acceptance harnesses (the compiler itself is C++17).
-
-Build `dnac`:
+**Requirements**: C++17 compiler (tested with `g++ 10.3` / TDM-GCC on Windows); optional Rust toolchain (`rustc`) for Rust backend verification; Python 3.10+ for the test harness.
 
 ```sh
+# 1. Build the single-file compiler
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -o dnac.exe compiler/dnac.cpp
-```
 
-Static-check a module:
-
-```sh
+# 2. Static-check syntax, types, and @budget memory limits
 ./dnac.exe check examples/ledger_sum.dna
-```
 
-Translate one source to both targets:
-
-```sh
+# 3. Translate one .dna source to both C++17 and Rust
 ./dnac.exe translate examples/ledger_sum.dna --emit=cpp,rust --out-dir=dist
-```
 
-Build a native shared library through the generated C++17 path:
-
-```sh
+# 4. Build a native C-ABI shared library (handles non-ASCII repo paths safely)
 ./dnac.exe build examples/ledger_sum.dna --emit=cpp --out=dist/ledger_sum.dll
-```
 
-`dnac build` copies generated source into an ASCII-only temporary build lane
-before invoking `g++`, then copies the artifact back. This avoids a known
-MinGW failure mode when the repository path contains non-ASCII characters.
-
-Run the acceptance suite:
-
-```sh
+# 5. Run the full acceptance suite
 python tests/run_acceptance.py
 ```
 
-The harness reports grammar validity, compile-time budget rejection, C++/Rust
-compilation, and runtime result equality. If Rust is not installed, the harness
-marks the Rust execution gate as skipped/environment-blocked rather than
-pretending it passed.
+### Using with AI Agents & Local LLMs
 
-## Constraint decoding
-
-`grammars/dna_v0.1.gbnf` is intended for llama.cpp-style grammar-constrained
-sampling. Example:
+- **Cloud LLMs / Coding Agents**: mount [`CHEATSHEET.md`](CHEATSHEET.md) (or run `./dnac.exe spec --brief`) so the agent never drifts into C++/Python syntax during long sessions.
+- **Local LLMs (`llama.cpp` / `vLLM`)**: enforce syntax at token-sampling time via `grammars/dna_v0.1.gbnf` or `grammars/dna_v0.1.ebnf`:
 
 ```sh
 llama-cli \
@@ -110,76 +48,53 @@ llama-cli \
   -p "Write a 12x12 board validation module with a 4MB memory budget."
 ```
 
-`grammars/dna_v0.1.ebnf` is the reference form for tools that accept EBNF,
-such as vLLM guided grammar integrations. The EBNF/GBNF pair constrains syntax
-only; `dnac check` remains the authoritative semantic and budget gate.
+## Scaling to Large Codebases with `repo-xray`
 
-## Scaling to Large Codebases with repo-xray
+Pair `dnac` with our companion tool **[`DNA-CoreAI/repo-xray`](https://github.com/DNA-CoreAI/repo-xray)** for a complete AI-native engineering loop—with **zero code dependency** between the two repositories:
 
-`dnac` and the companion [`repo-xray`](https://github.com/DNA-CoreAI/repo-xray)
-project are intended to form a two-tool closed loop with separate correctness
-scopes:
+| Layer | Tool | What it enforces |
+| :--- | :--- | :--- |
+| **Micro (per-module)** | `dnac check` | Syntax, types, `@budget` compile-time memory fuse, deterministic C++/Rust output |
+| **Macro (whole-repo)** | `repo-xray` | Polyglot dependency graph (incl. `.dna`), `--diff-gate` PR checks, `--ratchet` baselines |
 
-- **`dnac` owns micro-level correctness** for each `.dna` module: syntax and
-  type checking, the `@budget` compile-time memory fuse, deterministic
-  zero-error emission, and rejection before unsafe generated code can exist.
-- **`repo-xray` owns macro-level architecture** across the whole repository:
-  polyglot whole-repo xray analysis (including native `.dna` support),
-  `--diff-gate` change gating, and `--ratchet` anti-regression baselines.
+**Closed-loop CI / Agent workflow**:
 
-There is **no code dependency** between the two projects. The linkage is a
-documentation and format contract: repo-xray consumes the stable `.dna`
-top-level declarations and repository topology, while `dnac` remains the
-authoritative compiler gate.
-
-The intended write-time loop for an AI agent or CI job is:
-
-1. **Pre-write topology digest** — capture the current repository dependency
-   and architecture baseline with repo-xray before editing.
-2. **dna-constrained authoring** — generate or edit `.dna` modules using the
-   EBNF/GBNF constrained surface language.
-3. **Micro gate** — run `dnac check` on every changed `.dna` module so bad
-   types, malformed exports, and over-budget memory are rejected immediately.
-4. **Post-write macro gate** — run repo-xray diff/ratchet checks; if the
-   change violates architecture or regression policy, reject it with the
-   precise violating dependency edges and feed those edges back to the author
-   or agent for repair.
-
-For this repository, a directly executable CI-shaped command sequence is:
+1. Feed `repo-xray`'s compact topology digest to the AI before editing.
+2. Author `.dna` modules with GBNF / `CHEATSHEET.md`.
+3. Gate every changed file with `dnac check`, then enforce repo-wide invariants with `repo-xray`:
 
 ```sh
+# Example on this repository
 dnac check examples/ledger_sum.dna && \
 dnac check examples/board12.dna && \
 repo-xray --diff-gate --ratchet
-```
 
-Because v0.1 `dnac check` accepts one `.dna` file per invocation, the generic
-POSIX form for a project whose modules live directly under `src/` is:
-
-```sh
+# Generic POSIX loop for src/*.dna
 for f in src/*.dna; do dnac check "$f" || exit 1; done && \
   repo-xray --diff-gate --ratchet
 ```
 
-Use recursive module discovery appropriate to your CI shell when `.dna` files
-are nested more deeply. The important contract is the ordering: compiler-budget
-micro gates first, then whole-repository topology/regression gates.
+## Repository Map
 
-## License and licensing intent
+| Path | Description |
+| :--- | :--- |
+| `compiler/dnac.cpp` | Single-file, zero-heavy-dependency C++17 compiler prototype |
+| `spec/dna_ir_v0.1.md` | Public DNA-IR v0.1 specification & errata |
+| `grammars/` | `dna_v0.1.ebnf` (vLLM/standard) & `dna_v0.1.gbnf` (`llama.cpp`) |
+| `CHEATSHEET.md` | Thin 23-primitive refresher for AI coding agents |
+| `DESIGN.md` | Language constitution (32-primitive permanent cap & roadmap) |
+| `VALIDATION.md` | Acceptance gate results & honest v0.1 known limitations |
+| `examples/` & `tests/` | Executable `.dna` modules & end-to-end verification harnesses |
 
-The v0.1 repository skeleton, language specification, grammars, compiler
-prototype, examples, and tests are currently provided under the permissive
-MIT license unless an individual file states otherwise.
+## License & Clean-Room Boundary
 
-The longer-term upstream project intends to explore dual licensing for the
-compiler/runtime components (permissive/open use plus a commercial license for
-closed commercial embedding). That intent is documented here only; no such
-additional restriction is imposed on this v0.1 repository snapshot.
+- **License**: Released under the permissive **MIT License** (see [`LICENSE`](LICENSE)).
+- **Clean-room boundary**: This repository is strictly independent from any private solver engine, proprietary runtime, benchmark artifact, or unpublished patent material. The generated `@solve` loop uses only a small textbook backtracker to keep the compiler pipeline self-contained and verifiable. Please preserve this boundary in all contributions.
 
-## Clean-room boundary
+## Ecosystem & Maintainers
 
-Only the public DNA-IR specification, its published errata, and the clean-room
-single-file prototype implementation explicitly authorized for reuse were used
-to bootstrap this repository. Nothing is copied from private solver cores,
-private tooling, benchmark results, or internal implementation artifacts.
-Please keep that boundary intact in future contributions.
+Built and maintained by **DNA-CoreAI** (谛纳科技).
+
+- **[`dna-llm-lang`](https://github.com/DNA-CoreAI/dna-llm-lang)** — Minimal AI-native language (`.dna`) & deterministic C++/Rust/C translator.
+- **[`repo-xray`](https://github.com/DNA-CoreAI/repo-xray)** — Multi-language architecture X-ray with `--diff-gate` & `--ratchet`.
+- **DNA-Seed** — Local-CPU deterministic dual-core engine & benchmarks · Website: `dinadna.com` · Contact: `dina@dinadna.com`
