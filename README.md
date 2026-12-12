@@ -29,6 +29,13 @@ part of this repository.
 - `examples/` — small `.dna` modules used as executable acceptance tests.
 - `tests/` — grammar and end-to-end acceptance harnesses.
 
+## Agent mounting note
+
+Before authoring or repairing `.dna`, read [`CHEATSHEET.md`](CHEATSHEET.md)
+(or run `dnac spec --brief`). It is the intentionally thin primitive refresher
+for AI agents; keep it in context instead of guessing syntax from other
+languages.
+
 ## Design rules implemented in v0.1
 
 1. **Low-entropy surface language** — 23 orthogonal primitives, no macros,

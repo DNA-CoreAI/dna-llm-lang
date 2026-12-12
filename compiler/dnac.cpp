@@ -2269,8 +2269,55 @@ static string shellQuote(const string& s) {
     return "\"" + s + "\"";
 }
 
+static const char kSpecBrief[] = R"DNA(@module NAME;
+@budget(mem = INT KB|MB, steps = INT);
+@data Name { field: type; }
+@exact name(params?) -> scalar { let/assert/return }
+@solve name(params?) { var/domain/constraints }
+@export c_abi name(params?) -> scalar;
+bool
+u8
+i32
+i64
+u64
+exact<W>
+vec<T, N>
+grid<T, R, C>
+var x: type domain LO..HI;
+domain LO..HI
+alldiff(arrayref)
+atmost(n, arrayref, value)
+sum(arrayref)
+implies(bool, bool)
+for i in LO..HI { ... }
+let x: scalar = expr;
+assert expr;
+
+@module canonical;
+@budget(mem = 1MB, steps = 4096);
+@data Input {
+  clues: grid<u8, 2, 2>;
+}
+@solve solveit(inp: Input) {
+  var cell: grid<u8, 2, 2> domain 0..3;
+  alldiff(cell);
+  atmost(1, cell, 0);
+  sum(cell) == 4;
+  for r in 0..2 {
+    implies(inp.clues[r, 0] == 0, cell[r, 0] == inp.clues[r, 0]);
+  }
+}
+@export c_abi solveit(inp: Input) -> i32;
+)DNA";
+
+static int commandSpecBrief() {
+    std::cout << kSpecBrief;
+    return 0;
+}
+
 static int usage() {
     std::cerr << "usage:\n"
+              << "  dnac spec --brief\n"
               << "  dnac check <file.dna>\n"
               << "  dnac translate <file.dna> --emit=cpp,rust --out-dir=<dir>\n"
               << "  dnac build <file.dna> --emit=cpp --out=<lib>\n";
@@ -2376,6 +2423,10 @@ static int commandBuild(const string& input, const string& emit, const string& o
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc >= 2 && string(argv[1]) == "spec") {
+        if (argc == 3 && string(argv[2]) == "--brief") return commandSpecBrief();
+        return usage();
+    }
     if (argc < 3) return usage();
     string cmd = argv[1];
     string input = argv[2];
