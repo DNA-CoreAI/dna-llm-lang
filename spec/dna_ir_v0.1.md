@@ -70,6 +70,11 @@ Top-level declarations are ordered: exactly one `@module`, exactly one
 `@budget`, zero or more `@data` blocks, one or more `@exact`/`@solve` blocks,
 and exactly one terminal `@export`.
 
+The token spellings, ordering, and parameter/result shapes of `@module`,
+`@budget`, and `@export` are a stable-format contract for external analyzers:
+tools may parse those declarations without invoking `dnac`, and incompatible
+surface-format changes require a language-specification version bump.
+
 ## 5. Types
 
 ### Scalar types

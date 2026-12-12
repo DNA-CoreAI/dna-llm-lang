@@ -107,6 +107,57 @@ llama-cli \
 such as vLLM guided grammar integrations. The EBNF/GBNF pair constrains syntax
 only; `dnac check` remains the authoritative semantic and budget gate.
 
+## Scaling to Large Codebases with repo-xray
+
+`dnac` and the companion [`repo-xray`](https://github.com/DNA-CoreAI/repo-xray)
+project are intended to form a two-tool closed loop with separate correctness
+scopes:
+
+- **`dnac` owns micro-level correctness** for each `.dna` module: syntax and
+  type checking, the `@budget` compile-time memory fuse, deterministic
+  zero-error emission, and rejection before unsafe generated code can exist.
+- **`repo-xray` owns macro-level architecture** across the whole repository:
+  polyglot whole-repo xray analysis (including native `.dna` support),
+  `--diff-gate` change gating, and `--ratchet` anti-regression baselines.
+
+There is **no code dependency** between the two projects. The linkage is a
+documentation and format contract: repo-xray consumes the stable `.dna`
+top-level declarations and repository topology, while `dnac` remains the
+authoritative compiler gate.
+
+The intended write-time loop for an AI agent or CI job is:
+
+1. **Pre-write topology digest** — capture the current repository dependency
+   and architecture baseline with repo-xray before editing.
+2. **dna-constrained authoring** — generate or edit `.dna` modules using the
+   EBNF/GBNF constrained surface language.
+3. **Micro gate** — run `dnac check` on every changed `.dna` module so bad
+   types, malformed exports, and over-budget memory are rejected immediately.
+4. **Post-write macro gate** — run repo-xray diff/ratchet checks; if the
+   change violates architecture or regression policy, reject it with the
+   precise violating dependency edges and feed those edges back to the author
+   or agent for repair.
+
+For this repository, a directly executable CI-shaped command sequence is:
+
+```sh
+dnac check examples/ledger_sum.dna && \
+dnac check examples/board12.dna && \
+repo-xray --diff-gate --ratchet
+```
+
+Because v0.1 `dnac check` accepts one `.dna` file per invocation, the generic
+POSIX form for a project whose modules live directly under `src/` is:
+
+```sh
+for f in src/*.dna; do dnac check "$f" || exit 1; done && \
+  repo-xray --diff-gate --ratchet
+```
+
+Use recursive module discovery appropriate to your CI shell when `.dna` files
+are nested more deeply. The important contract is the ordering: compiler-budget
+micro gates first, then whole-repository topology/regression gates.
+
 ## License and licensing intent
 
 The v0.1 repository skeleton, language specification, grammars, compiler
