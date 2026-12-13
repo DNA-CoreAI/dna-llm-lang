@@ -183,10 +183,10 @@ compiler/runtime components (permissive/open use plus a commercial license for
 closed commercial embedding). That intent is documented here only; no such
 additional restriction is imposed on this v0.1 repository snapshot.
 
-## Clean-room boundary
+## Ecosystem & Maintainers
 
-Only the public DNA-IR specification, its published errata, and the clean-room
-single-file prototype implementation explicitly authorized for reuse were used
-to bootstrap this repository. Nothing is copied from private solver cores,
-private tooling, benchmark results, or internal implementation artifacts.
-Please keep that boundary intact in future contributions.
+Built and maintained by **DNA-CoreAI** (谛纳科技).
+
+- **[`repo-xray`](https://github.com/DNA-CoreAI/repo-xray)** — Multi-language architecture X-ray with `--diff-gate`, `--ratchet`, and `--refactor`.
+- **[`dna-llm-lang`](https://github.com/DNA-CoreAI/dna-llm-lang)** — Minimal AI-native language (`.dna`) & deterministic C++/Rust/C translator.
+- **DNA-Seed** — Local-CPU deterministic dual-core engine & benchmarks · Website: `dinadna.com` · Contact: `dina@dinadna.com`
